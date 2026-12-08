@@ -35,13 +35,43 @@ function facePath(raw) {
   }
 }
 
+async function fetchVup(url, attempts = 3) {
+  let lastError = null;
+  for (let i = 1; i <= attempts; i += 1) {
+    try {
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'application/json,text/plain,*/*',
+        },
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      if (!text.trim().startsWith('{')) throw new Error('response is not JSON');
+      return JSON.parse(text);
+    } catch (err) {
+      lastError = err;
+      console.warn(`[vup] attempt ${i}/${attempts} failed: ${err.message}`);
+      if (i < attempts) await new Promise((r) => setTimeout(r, 2000 * i));
+    }
+  }
+  throw lastError;
+}
+
 async function main() {
-  const res = await fetch(VUP_URL, {
-    headers: { 'User-Agent': '100b-roster/1.0', Accept: 'application/json' },
-  });
-  if (!res.ok) throw new Error(`vup.json HTTP ${res.status}`);
-  const source = await res.json();
-  if (!source || typeof source !== 'object') throw new Error('vup.json invalid');
+  let source = null;
+  try {
+    source = await fetchVup(VUP_URL);
+  } catch (err) {
+    console.warn(`[vup] skipped, source unreachable: ${err.message}`);
+    return;
+  }
+  if (!source || typeof source !== 'object') {
+    console.warn('[vup] skipped, invalid payload');
+    return;
+  }
 
   const current = JSON.parse(fs.readFileSync(OUT, 'utf8'));
   const map = new Map();
@@ -78,7 +108,8 @@ async function main() {
   }
 
   if (added + updated < 1000) {
-    throw new Error(`vup.json suspiciously small: ${added + updated}`);
+    console.warn(`[vup] skipped, suspiciously small: ${added + updated}`);
+    return;
   }
 
   const rows = Array.from(map.values()).sort((a, b) => b[3] - a[3] || a[0] - b[0]);
@@ -98,6 +129,5 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
-  process.exit(1);
+  console.warn(`[vup] merge skipped: ${err && err.message ? err.message : err}`);
 });
