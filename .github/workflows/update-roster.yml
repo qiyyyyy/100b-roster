@@ -31,6 +31,8 @@ jobs:
         run: node scripts/update-roster.js
       - name: Build game roster
         run: node scripts/build-roster.js
+      - name: Merge LAPLACE vup.json
+        run: node scripts/merge-vup.js
       - name: Commit changes
         run: |
           git config user.name "github-actions[bot]"
